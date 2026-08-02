@@ -1,2 +1,4 @@
 dependencies:
   idf: ">=5.5"
+  cap_lua:
+    path: ../../claw_capabilities/cap_lua

@@ -40,3 +40,5 @@ dependencies:
     path: ../../../components/common/esp_video
     matches:
     - if: $CONFIG{ESP_BOARD_DEV_CAMERA_SUPPORT} == True
+  cap_lua:
+    path: ../../../components/claw_capabilities/cap_lua

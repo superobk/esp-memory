@@ -30,6 +30,10 @@ static const char *TAG = "[BW-MEM]";
 #define BW_REQUEST_ID_MAX 96
 #define BW_DEVICE_ID_MAX 40
 #define BW_PATH_MAX 256
+#define BW_ROOT_PATH_MAX (BW_PATH_MAX + sizeof("/bw_memory"))
+#define BW_OUTBOX_PATH_MAX (BW_ROOT_PATH_MAX + sizeof("/outbox"))
+#define BW_OUTBOX_FILE_PATH_MAX (BW_OUTBOX_PATH_MAX + BW_REQUEST_ID_MAX + sizeof("/.json"))
+#define BW_OUTBOX_DIR_ENTRY_PATH_MAX (BW_OUTBOX_PATH_MAX + sizeof("/") + 256)
 #define BW_WORKER_STACK 8192
 
 
@@ -50,7 +54,7 @@ static QueueHandle_t s_queue;
 static SemaphoreHandle_t s_lock;
 static bool s_initialized;
 static char s_data_root[BW_PATH_MAX];
-static char s_outbox_root[BW_PATH_MAX];
+static char s_outbox_root[BW_OUTBOX_PATH_MAX];
 static char s_device_id[BW_DEVICE_ID_MAX];
 static char s_pending_session[BW_SESSION_MAX];
 static char *s_pending_user_text;
@@ -259,8 +263,8 @@ static esp_err_t bw_spool_payload(const char *request_id, const char *payload)
         ESP_LOGE(TAG, "outbox full max_files=%d request_id=%s", CONFIG_BW_MEMORY_OUTBOX_MAX_FILES, request_id);
         return ESP_ERR_NO_MEM;
     }
-    char final_path[BW_PATH_MAX];
-    char temp_path[BW_PATH_MAX];
+    char final_path[BW_OUTBOX_FILE_PATH_MAX];
+    char temp_path[BW_OUTBOX_FILE_PATH_MAX];
     snprintf(final_path, sizeof(final_path), "%s/%s.json", s_outbox_root, request_id);
     snprintf(temp_path, sizeof(temp_path), "%s/%s.tmp", s_outbox_root, request_id);
     FILE *file = fopen(temp_path, "wb");
@@ -329,7 +333,7 @@ static void bw_replay_one_outbox(void)
         if (len <= 5 || strcmp(entry->d_name + len - 5, ".json") != 0) {
             continue;
         }
-        char path[BW_PATH_MAX];
+        char path[BW_OUTBOX_DIR_ENTRY_PATH_MAX];
         snprintf(path, sizeof(path), "%s/%s", s_outbox_root, entry->d_name);
         char *payload = bw_read_file(path);
         if (payload) {
@@ -473,8 +477,10 @@ esp_err_t bw_memory_bridge_init(const bw_memory_bridge_config_t *config)
     if (!config || !config->data_root || !config->data_root[0]) {
         return ESP_ERR_INVALID_ARG;
     }
-    strlcpy(s_data_root, config->data_root, sizeof(s_data_root));
-    char bw_root[BW_PATH_MAX];
+    if (strlcpy(s_data_root, config->data_root, sizeof(s_data_root)) >= sizeof(s_data_root)) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    char bw_root[BW_ROOT_PATH_MAX];
     snprintf(bw_root, sizeof(bw_root), "%s/bw_memory", s_data_root);
     snprintf(s_outbox_root, sizeof(s_outbox_root), "%s/outbox", bw_root);
     ESP_RETURN_ON_ERROR(bw_mkdir_if_needed(bw_root), TAG, "create bw root failed");

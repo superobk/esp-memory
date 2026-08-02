@@ -15,6 +15,7 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_system.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -371,7 +372,16 @@ static esp_err_t recover_kind(const char *capture_id, const char *kind, const ch
     while ((entry = readdir(dir)) != NULL) {
         if (entry->d_name[0] == '.' || !has_extension(entry->d_name, extension)) continue;
         char path[448];
-        snprintf(path, sizeof(path), "%s/%s", directory, entry->d_name);
+        const size_t directory_len = strlen(directory);
+        const size_t entry_name_len = strnlen(entry->d_name, sizeof(entry->d_name));
+        if (directory_len + 1 + entry_name_len >= sizeof(path)) {
+            ESP_LOGW(TAG, "[BW-UPLOAD] ignoring overlong spool path");
+            (*remaining)++;
+            continue;
+        }
+        memcpy(path, directory, directory_len);
+        path[directory_len] = '/';
+        memcpy(path + directory_len + 1, entry->d_name, entry_name_len + 1);
         char sequence_text[32] = {0};
         const char *dot = strrchr(entry->d_name, '.');
         const size_t digits = dot ? (size_t)(dot - entry->d_name) : 0;
