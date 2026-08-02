@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "camera_hal.h"
+#include "bw_media_arbiter.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_video_ioctl.h"
@@ -31,6 +32,7 @@
 #define CAMERA_STREAM_SETTLE_FRAMES    3  /* reduced: 3 frames enough for AE/AWB stabilize */
 
 static const char *TAG = "camera_service";
+static bw_media_owner_t s_bw_camera_owner = BW_MEDIA_OWNER_NONE;
 
 static esp_err_t camera_settle_stream_locked(int64_t deadline_us);
 static void camera_fourcc_to_string(uint32_t pixel_format, char out[5]);
@@ -698,14 +700,25 @@ static esp_err_t camera_get_frame_locked(int timeout_ms, struct v4l2_buffer *buf
 
 esp_err_t camera_open(const char *dev_path, const camera_open_opts_t *opts)
 {
-    esp_err_t err = camera_lock();
-
+    const bool already_open = camera_is_open();
+    const bw_media_owner_t owner = bw_media_arbiter_current_owner();
+    esp_err_t err = bw_media_arbiter_acquire(BW_MEDIA_CAMERA, owner);
     if (err != ESP_OK) {
+        ESP_LOGW(TAG, "[BW-MEDIA] camera acquire rejected owner=%s", bw_media_owner_name(owner));
         return err;
     }
-
+    err = camera_lock();
+    if (err != ESP_OK) {
+        bw_media_arbiter_release(BW_MEDIA_CAMERA, owner);
+        return err;
+    }
     err = camera_open_locked(dev_path, opts);
     camera_unlock();
+    if (err != ESP_OK || already_open) {
+        bw_media_arbiter_release(BW_MEDIA_CAMERA, owner);
+    } else {
+        s_bw_camera_owner = owner;
+    }
     return err;
 }
 
@@ -862,6 +875,12 @@ esp_err_t camera_close(void)
 
     camera_close_locked();
     camera_unlock();
+    /* The HAL may already have closed internally after a capture error. Release
+     * the logical arbiter owner whenever camera.close() completes. */
+    if (s_bw_camera_owner != BW_MEDIA_OWNER_NONE) {
+        bw_media_arbiter_release(BW_MEDIA_CAMERA, s_bw_camera_owner);
+        s_bw_camera_owner = BW_MEDIA_OWNER_NONE;
+    }
     return ESP_OK;
 }
 

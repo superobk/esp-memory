@@ -1,4 +1,10 @@
 dependencies:
+  bw_memory_bridge:
+    path: ../bw_memory_bridge
+
+  bw_observer:
+    path: ../bw_observer
+
   cap_boards:
     path: ../../claw_capabilities/cap_boards
 

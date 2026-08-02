@@ -118,6 +118,12 @@ int cores3_power_manager_init(void *config, int cfg_size, void **device_handle)
     vTaskDelay(pdMS_TO_TICKS(100));
     cores3_power_manager_enable(handle, CORES3_POWER_MANAGER_FEATURE_SPEAKER);
     vTaskDelay(pdMS_TO_TICKS(100));
+    ESP_RETURN_ON_ERROR(
+        cores3_power_manager_enable(handle, CORES3_POWER_MANAGER_FEATURE_CAMERA),
+        TAG,
+        "[BW-CAMERA] camera power enable failed");
+    ESP_LOGI(TAG, "[BW-CAMERA] camera power rail enabled");
+    vTaskDelay(pdMS_TO_TICKS(100));
     cores3_power_manager_enable(handle, CORES3_POWER_MANAGER_FEATURE_LCD);
     vTaskDelay(pdMS_TO_TICKS(100));
     cores3_power_manager_enable(handle, CORES3_POWER_MANAGER_FEATURE_TOUCH);

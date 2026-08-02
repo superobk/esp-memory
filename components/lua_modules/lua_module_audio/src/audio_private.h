@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "bw_media_arbiter.h"
 #include "esp_asrc.h"
 #include "esp_asrc_types.h"
 #include "esp_aac_enc.h"
@@ -79,6 +80,8 @@ typedef struct audio_device_t {
     bool closed;
     uint8_t holders;
     bool active;
+    bw_media_owner_t arbiter_owner;
+    uint32_t arbiter_resource;
 } audio_device_t;
 
 typedef struct {

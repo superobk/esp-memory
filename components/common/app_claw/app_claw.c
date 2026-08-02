@@ -6,6 +6,8 @@
 #include "app_claw.h"
 #include "app_claw_cli.h"
 #include "app_capabilities.h"
+#include "bw_memory_bridge.h"
+#include "bw_observer.h"
 #if CONFIG_APP_CLAW_SYSTEM_UI_ENABLE
 #include "system_ui.h"
 #endif
@@ -57,7 +59,8 @@ static const char *APP_STARTUP_EVENT_KEY = "boot_completed";
 #endif
 
 #define APP_SYSTEM_PROMPT_COMMON \
-    "You are the ESP-Claw. " \
+    "You are 博维小天才, an AI companion running on ESP-Claw. " \
+    "Always refer to yourself as 博维小天才. " \
     "Answer briefly and plainly. " \
     "Treat Skills List as a catalog of optional skills. " \
     "Use 'activate_skill' to load skills. When multiple skills are needed, call activate_skill multiple times in a single response to activate multiple skills in parallel. " \
@@ -289,6 +292,31 @@ static esp_err_t app_claw_lua_job_stop_cb(const char *job_id, void *user_ctx)
     if (!output) {
         return ESP_ERR_NO_MEM;
     }
+    /* BW_GENIUS_MVP: graceful observer stop before Lua termination */
+    bool bw_observer_job = false;
+    char bw_observer_job_info[512] = {0};
+    if (cap_lua_get_job(job_id, bw_observer_job_info, sizeof(bw_observer_job_info)) == ESP_OK) {
+        bw_observer_job = strstr(bw_observer_job_info, "\nname=bw_observer\n") != NULL ||
+                          strstr(bw_observer_job_info, "/skills/bw_observer/scripts/observe.lua") != NULL;
+    }
+    if (bw_observer_job) {
+        esp_err_t stop_err = bw_observer_request_stop();
+        if (stop_err == ESP_OK) {
+            const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(
+                (CONFIG_BW_OBSERVER_AUDIO_SEGMENT_SECONDS * 1000) + 20000);
+            bw_observer_status_t observer_status = {0};
+            do {
+                vTaskDelay(pdMS_TO_TICKS(100));
+                if (bw_observer_get_status(&observer_status) == ESP_OK &&
+                    observer_status.state == BW_OBSERVER_IDLE) {
+                    ESP_LOGI(TAG, "[BW-OBS] graceful stop completed before Lua termination");
+                    free(output);
+                    return ESP_OK;
+                }
+            } while ((int32_t)(deadline - xTaskGetTickCount()) > 0);
+            ESP_LOGW(TAG, "[BW-OBS] graceful stop timeout; forcing Lua job termination");
+        }
+    }
     err = cap_lua_stop_job(job_id, APP_CLAW_UI_JOB_STOP_WAIT_MS, output, APP_CLAW_UI_JOBS_OUTPUT_LEN);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "stop Lua job failed: job_id=%s err=%s output=%s",
@@ -298,6 +326,9 @@ static esp_err_t app_claw_lua_job_stop_cb(const char *job_id, void *user_ctx)
         }
     } else {
         ESP_LOGI(TAG, "stop Lua job: job_id=%s output=%s", job_id, output);
+    }
+    if (bw_observer_job) {
+        (void)bw_observer_abort("Lua observer job terminated externally");
     }
     free(output);
     return err;
@@ -599,6 +630,23 @@ static esp_err_t app_claw_publish_startup_event(void)
 #endif
 
 #if CONFIG_APP_CLAW_CAP_CORE
+#if CONFIG_APP_CLAW_CAP_MEMORY
+/* BW_GENIUS_MVP: composite local + EverMem persistence */
+static esp_err_t app_claw_bw_persist_context_callback(
+    const claw_core_context_persist_batch_t *batch,
+    void *user_ctx)
+{
+    esp_err_t local_err = claw_memory_persist_context_callback(batch, user_ctx);
+#if CONFIG_BW_MEMORY_BRIDGE_ENABLE
+    esp_err_t remote_err = bw_memory_bridge_persist_context(batch, NULL);
+    if (remote_err != ESP_OK) {
+        ESP_LOGW(TAG, "[BW-MEM] remote persist enqueue failed: %s", esp_err_to_name(remote_err));
+    }
+#endif
+    return local_err;
+}
+#endif
+
 static void app_claw_fill_core_config(const app_claw_config_t *config,
                                       uint32_t max_tool_iterations,
                                       claw_core_config_t *core_config)
@@ -620,12 +668,12 @@ static void app_claw_fill_core_config(const app_claw_config_t *config,
     core_config->system_prompt = APP_SYSTEM_PROMPT;
 #if CONFIG_APP_CLAW_CAP_MEMORY
 #if CONFIG_APP_CLAW_MEMORY_MODE_FULL
-    core_config->persist_context = claw_memory_persist_context_callback;
+    core_config->persist_context = app_claw_bw_persist_context_callback;
     core_config->request_gate = claw_memory_request_gate_callback;
     core_config->on_request_start = claw_memory_request_start_callback;
     core_config->collect_stage_note = claw_memory_stage_note_callback;
 #else
-    core_config->persist_context = claw_memory_persist_context_callback;
+    core_config->persist_context = app_claw_bw_persist_context_callback;
     core_config->request_gate = claw_memory_request_gate_callback;
 #endif
 #endif
@@ -714,6 +762,30 @@ esp_err_t app_claw_start(const app_claw_config_t *config)
     ESP_RETURN_ON_ERROR(app_claw_store_current_config(config), TAG, "Failed to store Claw config");
     ESP_RETURN_ON_ERROR(build_storage_paths(&paths), TAG, "Failed to resolve storage paths");
 
+#if CONFIG_BW_OBSERVER_ENABLE
+    /* BW_GENIUS_MVP: initialize explicit event observer */
+    ESP_RETURN_ON_ERROR(
+        bw_observer_init(&(bw_observer_config_t) {
+            .data_root = paths.fatfs_base_path,
+            .adapter_base_url = CONFIG_BW_OBSERVER_ADAPTER_BASE_URL,
+            .device_token = CONFIG_BW_OBSERVER_ADAPTER_TOKEN,
+            .default_retention_hours = CONFIG_BW_OBSERVER_DEFAULT_RETENTION_HOURS,
+            .max_retention_hours = CONFIG_BW_OBSERVER_MAX_RETENTION_HOURS,
+        }),
+        TAG,
+        "[BW-OBS] failed to initialize event observer");
+#endif
+
+#if CONFIG_BW_MEMORY_BRIDGE_ENABLE
+    /* BW_GENIUS_MVP: initialize lightweight EverMem bridge */
+    ESP_RETURN_ON_ERROR(
+        bw_memory_bridge_init(&(bw_memory_bridge_config_t) {
+            .data_root = paths.fatfs_base_path,
+        }),
+        TAG,
+        "[BW-MEM] failed to initialize EverMem bridge");
+#endif
+
 #if CONFIG_APP_CLAW_CAP_EVENT_ROUTER
     router_config.default_route_messages_to_agent = true;
     router_config.rules_path = paths.router_rules_path;
@@ -786,6 +858,9 @@ esp_err_t app_claw_start(const app_claw_config_t *config)
     app_claw_fill_core_config(config, max_tool_iterations, &core_config);
     {
         claw_core_context_provider_t base_providers[] = {
+        #if CONFIG_BW_MEMORY_BRIDGE_ENABLE
+            bw_memory_context_provider,
+        #endif
             claw_memory_profile_provider,
 #if CONFIG_APP_CLAW_MEMORY_MODE_FULL
             claw_memory_long_term_provider,

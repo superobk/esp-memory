@@ -1,0 +1,53 @@
+menu "BW Genius EverMem Bridge"
+
+config BW_MEMORY_BRIDGE_ENABLE
+    bool "Enable BW Genius EverMem Adapter bridge"
+    default y
+    depends on APP_CLAW_CAP_CORE && APP_CLAW_CAP_MEMORY
+
+if BW_MEMORY_BRIDGE_ENABLE
+
+config BW_MEMORY_ADAPTER_BASE_URL
+    string "Lightweight EverMem Adapter base URL"
+    default "http://192.168.1.100:8088"
+
+config BW_MEMORY_ADAPTER_TOKEN
+    string "Optional Adapter bearer token"
+    default ""
+
+config BW_MEMORY_DEVICE_ID
+    string "Device ID or auto"
+    default "auto"
+
+config BW_MEMORY_QUEUE_LEN
+    int "Completed-turn RAM queue length"
+    range 2 32
+    default 8
+
+config BW_MEMORY_CONNECT_TIMEOUT_MS
+    int "Adapter TCP connect timeout in milliseconds"
+    range 100 10000
+    default 800
+
+config BW_MEMORY_REQUEST_TIMEOUT_MS
+    int "Adapter write request timeout in milliseconds"
+    range 500 30000
+    default 5000
+
+config BW_MEMORY_RECALL_TIMEOUT_MS
+    int "Adapter recall timeout in milliseconds"
+    range 200 5000
+    default 1500
+
+config BW_MEMORY_MAX_CONTEXT_CHARS
+    int "Maximum recalled context characters"
+    range 256 8192
+    default 3000
+
+config BW_MEMORY_OUTBOX_MAX_FILES
+    int "Maximum persisted outbox files"
+    range 4 256
+    default 64
+
+endif
+endmenu

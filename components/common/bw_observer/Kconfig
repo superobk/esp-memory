@@ -1,0 +1,62 @@
+menu "BW Observer Event Memory"
+config BW_OBSERVER_ENABLE
+    bool "Enable BW Observer"
+    default y
+
+if BW_OBSERVER_ENABLE
+config BW_OBSERVER_ADAPTER_BASE_URL
+    string "Observer Adapter base URL"
+    default "http://192.168.1.100:8088"
+config BW_OBSERVER_ADAPTER_TOKEN
+    string "Observer device bearer token"
+    default ""
+config BW_OBSERVER_DEFAULT_RETENTION_HOURS
+    int "Default raw-media retention hours"
+    range 0 720
+    default 24
+config BW_OBSERVER_MAX_RETENTION_HOURS
+    int "Maximum session retention hours"
+    range 0 720
+    default 720
+config BW_OBSERVER_AUDIO_SEGMENT_SECONDS
+    int "AAC segment duration seconds"
+    range 2 60
+    default 10
+config BW_OBSERVER_IMAGE_INTERVAL_SECONDS
+    int "JPEG snapshot interval seconds"
+    range 5 300
+    default 15
+config BW_OBSERVER_AUDIO_CACHE_SEGMENTS
+    int "Maximum pending audio segments"
+    range 2 64
+    default 12
+config BW_OBSERVER_IMAGE_CACHE_FRAMES
+    int "Maximum pending image frames"
+    range 2 32
+    default 8
+config BW_OBSERVER_MAX_SPOOL_BYTES
+    int "Maximum observer spool bytes"
+    range 524288 8388608
+    default 2097152
+config BW_OBSERVER_MIN_FREE_BYTES
+    int "Minimum filesystem free bytes before capture"
+    range 65536 2097152
+    default 262144
+config BW_OBSERVER_MAX_SPOOL_FILES
+    int "Maximum observer spool files"
+    range 8 256
+    default 48
+config BW_OBSERVER_AUDIO_RESERVE_BYTES
+    int "Reserved bytes for the next AAC segment"
+    range 32768 524288
+    default 98304
+config BW_OBSERVER_IMAGE_RESERVE_BYTES
+    int "Reserved bytes for the next JPEG frame"
+    range 32768 524288
+    default 131072
+config BW_OBSERVER_HTTP_TIMEOUT_MS
+    int "Observer HTTP request timeout milliseconds"
+    range 1000 60000
+    default 10000
+endif
+endmenu

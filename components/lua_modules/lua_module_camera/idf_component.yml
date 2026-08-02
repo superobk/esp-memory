@@ -1,5 +1,8 @@
 ## IDF Component Manager Manifest File
 dependencies:
+  bw_observer:
+    path: ../../common/bw_observer
+
   espressif/esp_video: "^2.0.1"
 
   lua_module_image:

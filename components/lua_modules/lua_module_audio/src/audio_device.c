@@ -109,7 +109,21 @@ static int lua_audio_new_device(lua_State *L, audio_device_kind_t kind)
     if (dev->volume < 0 || dev->volume > 100) {
         return lua_audio_push_error(L, kind == AUDIO_DEVICE_OUTPUT ? "audio output: volume must be 0..100" : "audio input: volume must be 0..100");
     }
+    dev->arbiter_owner = bw_media_arbiter_current_owner();
+    dev->arbiter_resource = kind == AUDIO_DEVICE_OUTPUT ? BW_MEDIA_SPEAKER : BW_MEDIA_MIC;
+    if (bw_media_arbiter_acquire(dev->arbiter_resource, dev->arbiter_owner) != ESP_OK) {
+        ESP_LOGW(TAG, "[BW-MEDIA] audio device acquire rejected role=%s owner=%s",
+                 kind == AUDIO_DEVICE_OUTPUT ? "output" : "input",
+                 bw_media_owner_name(dev->arbiter_owner));
+        dev->arbiter_owner = BW_MEDIA_OWNER_NONE;
+        dev->arbiter_resource = 0;
+        return lua_audio_push_error(L, "audio device: media resource busy");
+    }
     if (audio_device_open(dev) != ESP_OK) {
+        bw_media_arbiter_release(dev->arbiter_resource, dev->arbiter_owner);
+        dev->arbiter_owner = BW_MEDIA_OWNER_NONE;
+        dev->arbiter_resource = 0;
+        dev->closed = true;
         return lua_audio_push_error(L, "audio device: failed to open codec");
     }
 
@@ -144,6 +158,11 @@ int lua_audio_device_close(lua_State *L)
     }
     dev->codec_dev = NULL;
     dev->closed = true;
+    if (dev->arbiter_resource != 0 && dev->arbiter_owner != BW_MEDIA_OWNER_NONE) {
+        bw_media_arbiter_release(dev->arbiter_resource, dev->arbiter_owner);
+        dev->arbiter_resource = 0;
+        dev->arbiter_owner = BW_MEDIA_OWNER_NONE;
+    }
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -155,6 +174,11 @@ int lua_audio_device_gc(lua_State *L)
         esp_codec_dev_close(dev->codec_dev);
         dev->codec_dev = NULL;
         dev->closed = true;
+        if (dev->arbiter_resource != 0 && dev->arbiter_owner != BW_MEDIA_OWNER_NONE) {
+            bw_media_arbiter_release(dev->arbiter_resource, dev->arbiter_owner);
+            dev->arbiter_resource = 0;
+            dev->arbiter_owner = BW_MEDIA_OWNER_NONE;
+        }
     }
     return 0;
 }
