@@ -4,6 +4,8 @@ This branch carries the **EverMem CoreS3 Observer** integration for M5Stack
 CoreS3. It is based on ESP-Claw commit
 `db4547827f6f136a15e099c1e48d64893fe30c54` and adds the v0.3.0 CoreS3 overlay.
 
+The project short name and intended GitHub repository name are `esp-memory`.
+
 The integration provides:
 
 - conversation memory through `bw_memory_bridge`;
